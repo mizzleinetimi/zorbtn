@@ -6,6 +6,13 @@ const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
 export interface TranscriptionResult {
   text: string;
   confidence?: number;
+  language_code?: string;
+  words?: Array<{
+    text: string;
+    start: number;
+    end: number;
+    type: string;
+  }>;
 }
 
 export interface GradingResult {
@@ -37,9 +44,9 @@ export async function transcribeAudio(audioBlob: Blob): Promise<TranscriptionRes
       type: audioBlob.type || 'audio/webm' 
     });
     formData.append('file', audioFile);
-    formData.append('model_id', 'scribe_v1');
+    formData.append('model_id', 'scribe_v2');
 
-    console.log('Sending transcription request to ElevenLabs...');
+    console.log('Sending transcription request to ElevenLabs Scribe v2...');
     
     const response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
       method: 'POST',
@@ -63,11 +70,13 @@ export async function transcribeAudio(audioBlob: Blob): Promise<TranscriptionRes
     }
 
     const result = await response.json();
-    console.log('ElevenLabs transcription result:', result);
+    console.log('ElevenLabs Scribe v2 transcription result:', result);
     
     return {
       text: result.text || 'No transcription available',
-      confidence: result.confidence || 0.8
+      confidence: result.language_probability || 0.8,
+      language_code: result.language_code,
+      words: result.words?.filter((w: any) => w.type === 'word')
     };
   } catch (error) {
     console.error('Transcription error:', error);
@@ -142,7 +151,7 @@ Respond with valid JSON only:
 
     console.log('Sending grading request to Gemini...');
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -274,7 +283,7 @@ Respond with valid JSON only:
 }
 `;
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'

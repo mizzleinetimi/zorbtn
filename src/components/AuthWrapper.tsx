@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { User } from '@supabase/supabase-js';
-import { Brain, Mail, Lock, UserPlus, LogIn } from 'lucide-react';
+import { Brain, Mail, Lock, UserPlus, LogIn, ArrowLeft } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/Card';
+import { LandingPage } from './LandingPage';
 import { supabase } from '../lib/supabase';
 
 interface AuthWrapperProps {
@@ -12,6 +13,7 @@ interface AuthWrapperProps {
 export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showAuthForm, setShowAuthForm] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,15 +23,25 @@ export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
 
   // Function to ensure user profile exists in public.users table
   const ensureUserProfile = async (user: User) => {
+    // Add timeout to prevent hanging
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Profile check timeout')), 5000)
+    );
+
     try {
       console.log('Ensuring user profile exists for:', user.id);
       
       // Check if user profile already exists
-      const { data: existingProfile, error: checkError } = await supabase
+      const checkPromise = supabase
         .from('users')
         .select('id')
         .eq('id', user.id)
         .single();
+
+      const { data: existingProfile, error: checkError } = await Promise.race([
+        checkPromise,
+        timeoutPromise
+      ]) as any;
 
       if (checkError && checkError.code !== 'PGRST116') {
         // PGRST116 is "not found" error, which is expected for new users
@@ -84,8 +96,9 @@ export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
         console.log('Session check complete:', session ? 'User logged in' : 'No session');
 
         if (session?.user && mounted) {
-          await ensureUserProfile(session.user);
           setUser(session.user);
+          // Run profile check in background, don't block loading
+          ensureUserProfile(session.user).catch(console.error);
         } else if (mounted) {
           setUser(null);
         }
@@ -114,11 +127,11 @@ export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
       if (!mounted) return;
 
       if (session?.user) {
-        // Ensure user profile exists when user signs in or signs up
-        if (event === 'SIGNED_IN' || event === 'SIGNED_UP') {
-          await ensureUserProfile(session.user);
-        }
         setUser(session.user);
+        // Ensure user profile exists when user signs in or signs up (non-blocking)
+        if (event === 'SIGNED_IN' || event === 'SIGNED_UP') {
+          ensureUserProfile(session.user).catch(console.error);
+        }
       } else {
         setUser(null);
       }
@@ -180,9 +193,25 @@ export const AuthWrapper: React.FC<AuthWrapperProps> = ({ children }) => {
   }
 
   if (!user) {
+    // Show landing page if user hasn't clicked "Get Started"
+    if (!showAuthForm) {
+      return <LandingPage onGetStarted={() => setShowAuthForm(true)} />;
+    }
+
+    // Show auth form
     return (
       <div className="min-h-screen bg-[#0A0C10] flex items-center justify-center p-4">
         <div className="w-full max-w-md">
+          {/* Back to Landing */}
+          <Button
+            variant="ghost"
+            icon={ArrowLeft}
+            onClick={() => setShowAuthForm(false)}
+            className="mb-6"
+          >
+            Back to Home
+          </Button>
+
           {/* Logo */}
           <div className="text-center mb-8">
             <Brain className="w-16 h-16 text-[#00FFE5] mx-auto mb-4" />
